@@ -1,0 +1,21 @@
+branches:
+  - name: master
+    active: true
+
+servers:
+  - name: build-01
+    host: 10.0.0.11
+    max_parallel_jobs: 3
+    slots_per_branch: 3
+  - name: build-02
+    host: 10.0.0.12
+    max_parallel_jobs: 3
+    slots_per_branch: 3
+
+repo_mappings:
+  - provider: gitcode
+    host: gitcode.com
+    project_path: openharmony/arkui_ace_engine
+    fetch_url: https://gitcode.com/openharmony/arkui_ace_engine.git
+    workspace_rel_path: arkui/ace_engine
+    active: true

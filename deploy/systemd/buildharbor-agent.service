@@ -1,0 +1,23 @@
+[Unit]
+Description=BuildHarbor Agent Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=buildharbor
+Group=buildharbor
+WorkingDirectory=/opt/buildharbor
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/buildharbor/agent.env
+ExecStart=/usr/bin/python3 -m agent.runner --backend-url ${BACKEND_URL} --server-name ${SERVER_NAME} --agent-version ${AGENT_VERSION} --pipeline-config ${PIPELINE_CONFIG} --token ${AGENT_TOKEN}
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/data/ci/workspaces /data/ci/cache
+
+[Install]
+WantedBy=multi-user.target

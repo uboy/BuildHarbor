@@ -1,0 +1,1211 @@
+openapi: 3.1.0
+info:
+  title: BuildHarbor API
+  version: 0.1.0
+  description: |
+    BuildHarbor backend API for CI job submission, scheduling, agent execution,
+    logs, artifacts, and operations visibility.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development backend
+
+tags:
+  - name: public
+  - name: jobs
+  - name: admin
+  - name: agent
+
+paths:
+  /api/v1/health:
+    get:
+      tags: [public]
+      summary: Health check
+      responses:
+        "200":
+          description: Service health payload
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  service: { type: string, example: buildharbor-backend }
+                required: [status, service]
+
+  /api/v1/auth/login:
+    post:
+      tags: [public]
+      summary: Login (stub auth)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Access token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "422":
+          $ref: "#/components/responses/Error422"
+
+  /api/v1/branches:
+    get:
+      tags: [public]
+      summary: List configured branches
+      responses:
+        "200":
+          description: Branch list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BranchItem"
+                required: [items]
+
+  /api/v1/servers:
+    get:
+      tags: [public]
+      summary: List server inventory and heartbeat status
+      responses:
+        "200":
+          description: Server list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ServerItem"
+                required: [items]
+
+  /api/v1/jobs:
+    post:
+      tags: [jobs]
+      summary: Submit CI job by PR URL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateJobRequest"
+      responses:
+        "201":
+          description: Job created in queue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobSummary"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "502":
+          $ref: "#/components/responses/Error502"
+    get:
+      tags: [jobs]
+      summary: List jobs
+      parameters:
+        - in: query
+          name: branch
+          schema: { type: string }
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 100 }
+        - in: query
+          name: offset
+          schema: { type: integer, default: 0 }
+      responses:
+        "200":
+          description: Job list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobSummary"
+                required: [items]
+
+  /api/v1/jobs/{job_id}:
+    get:
+      tags: [jobs]
+      summary: Get job details
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Job details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobDetails"
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /api/v1/jobs/{job_id}/retry:
+    post:
+      tags: [jobs]
+      summary: Retry job (creates new child job)
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RetryJobRequest"
+      responses:
+        "201":
+          description: Retry job created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobSummary"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+
+  /api/v1/jobs/{job_id}/cancel:
+    post:
+      tags: [jobs]
+      summary: Request cancel for job
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Cancel status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id: { type: string }
+                  status: { type: string }
+                  assigned_server: { type: string, nullable: true }
+                  assigned_slot_id: { type: string, nullable: true }
+                required: [job_id, status]
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /api/v1/jobs/{job_id}/logs:
+    get:
+      tags: [jobs]
+      summary: Get log chunks snapshot
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - in: query
+          name: from_seq
+          schema: { type: integer, default: 0 }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 1000 }
+      responses:
+        "200":
+          description: Log chunks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LogChunk"
+                required: [items]
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /api/v1/jobs/{job_id}/events:
+    get:
+      tags: [jobs]
+      summary: Get job events snapshot
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - in: query
+          name: after_id
+          schema: { type: integer, default: 0 }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 1000 }
+      responses:
+        "200":
+          description: Job events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobEvent"
+                required: [items]
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /api/v1/jobs/{job_id}/logs/stream:
+    get:
+      tags: [jobs]
+      summary: Stream live logs and events (SSE)
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - in: query
+          name: from_seq
+          schema: { type: integer, default: 0 }
+        - in: query
+          name: from_event_id
+          schema: { type: integer, default: 0 }
+        - in: query
+          name: follow
+          schema: { type: boolean, default: true }
+        - in: query
+          name: poll_interval_ms
+          schema: { type: integer, default: 500 }
+        - in: query
+          name: max_wait_sec
+          schema: { type: integer, default: 30 }
+      responses:
+        "200":
+          description: SSE stream (`job.status`, `log.chunk`, `job.event`, `job.finished`)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /api/v1/jobs/{job_id}/artifacts:
+    get:
+      tags: [jobs]
+      summary: List artifact metadata for job
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Artifact metadata list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ArtifactMetadata"
+                required: [items]
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /api/v1/jobs/{job_id}/artifacts/{artifact_id}:
+    get:
+      tags: [jobs]
+      summary: Get artifact metadata
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/ArtifactId"
+      responses:
+        "200":
+          description: Artifact metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactMetadata"
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /api/v1/jobs/{job_id}/artifacts/{artifact_id}/download:
+    get:
+      tags: [jobs]
+      summary: Download artifact payload
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/ArtifactId"
+      responses:
+        "200":
+          description: Artifact file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /api/v1/admin/slots:
+    get:
+      tags: [admin]
+      summary: List slot inventory
+      security:
+        - AdminToken: []
+      parameters:
+        - in: query
+          name: branch
+          schema: { type: string }
+        - in: query
+          name: server_name
+          schema: { type: string }
+      responses:
+        "200":
+          description: Slots
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SlotItem"
+                required: [items]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+  /api/v1/admin/agents:
+    get:
+      tags: [admin]
+      summary: List agent heartbeats and stale flags
+      security:
+        - AdminToken: []
+      parameters:
+        - in: query
+          name: stale_after_sec
+          schema: { type: integer, default: 60 }
+      responses:
+        "200":
+          description: Agent inventory
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AgentItem"
+                required: [items]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+  /api/v1/admin/metrics:
+    get:
+      tags: [admin]
+      summary: Aggregated operational metrics
+      security:
+        - AdminToken: []
+      parameters:
+        - in: query
+          name: stale_after_sec
+          schema: { type: integer, default: 60 }
+      responses:
+        "200":
+          description: Metrics payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminMetricsResponse"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+  /api/v1/admin/retention/status:
+    get:
+      tags: [admin]
+      summary: Retention worker status
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Retention worker status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  retention_worker:
+                    $ref: "#/components/schemas/RetentionWorkerStatus"
+                required: [retention_worker]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+  /api/v1/admin/retention/run:
+    post:
+      tags: [admin]
+      summary: Trigger one retention sweep now
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Retention sweep result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    $ref: "#/components/schemas/RetentionSweepResult"
+                  retention_worker:
+                    $ref: "#/components/schemas/RetentionWorkerStatus"
+                required: [result, retention_worker]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+  /api/v1/admin/scheduler/status:
+    get:
+      tags: [admin]
+      summary: Scheduler worker status
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Scheduler worker status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scheduler_worker:
+                    $ref: "#/components/schemas/SchedulerWorkerStatus"
+                required: [scheduler_worker]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+  /api/v1/admin/scheduler/start:
+    post:
+      tags: [admin]
+      summary: Start scheduler worker
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Start result
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+  /api/v1/admin/scheduler/stop:
+    post:
+      tags: [admin]
+      summary: Stop scheduler worker
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Stop result
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+  /api/v1/admin/scheduler/dispatch:
+    post:
+      tags: [admin]
+      summary: Trigger one manual scheduler dispatch cycle
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Dispatch result
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+  /api/v1/agent/heartbeat:
+    post:
+      tags: [agent]
+      summary: Report agent heartbeat
+      security:
+        - AgentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentHeartbeatRequest"
+      responses:
+        "200":
+          description: Ack
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                required: [ok]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "422":
+          $ref: "#/components/responses/Error422"
+
+  /api/v1/agent/assignments/claim:
+    post:
+      tags: [agent]
+      summary: Claim next assignment for server
+      security:
+        - AgentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                server_name: { type: string }
+              required: [server_name]
+      responses:
+        "200":
+          description: Assignment or null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  assignment:
+                    anyOf:
+                      - type: "null"
+                      - $ref: "#/components/schemas/AgentAssignment"
+                required: [assignment]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+  /api/v1/agent/jobs/{job_id}/steps/{step_seq}/status:
+    post:
+      tags: [agent]
+      summary: Update step status
+      security:
+        - AgentToken: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/StepSeq"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentStepStatusRequest"
+      responses:
+        "200":
+          description: Ack
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                required: [ok]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+
+  /api/v1/agent/jobs/{job_id}/logs:
+    post:
+      tags: [agent]
+      summary: Append log chunk
+      security:
+        - AgentToken: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentLogChunkRequest"
+      responses:
+        "200":
+          description: Insert status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inserted: { type: boolean }
+                required: [inserted]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "422":
+          $ref: "#/components/responses/Error422"
+
+  /api/v1/agent/jobs/{job_id}/events:
+    post:
+      tags: [agent]
+      summary: Append custom job event
+      security:
+        - AgentToken: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentEventRequest"
+      responses:
+        "200":
+          description: Ack
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                required: [ok]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "422":
+          $ref: "#/components/responses/Error422"
+
+  /api/v1/agent/jobs/{job_id}/finish:
+    post:
+      tags: [agent]
+      summary: Mark job final state
+      security:
+        - AgentToken: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentFinishRequest"
+      responses:
+        "200":
+          description: Job final status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id: { type: string }
+                  status: { type: string }
+                required: [job_id, status]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+
+  /api/v1/agent/jobs/{job_id}/artifacts:
+    post:
+      tags: [agent]
+      summary: Upload artifact metadata/payload
+      security:
+        - AgentToken: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentArtifactUploadRequest"
+      responses:
+        "201":
+          description: Artifact registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactMetadata"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+
+  /api/v1/agent/jobs/{job_id}/control:
+    get:
+      tags: [agent]
+      summary: Poll cancel control flag
+      security:
+        - AgentToken: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Control payload
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id: { type: string }
+                  cancel_requested: { type: boolean }
+                required: [job_id, cancel_requested]
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+
+components:
+  securitySchemes:
+    AdminToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Bearer token for admin endpoints.
+    AgentToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Bearer token for agent endpoints.
+
+  parameters:
+    JobId:
+      in: path
+      name: job_id
+      required: true
+      schema: { type: string }
+    ArtifactId:
+      in: path
+      name: artifact_id
+      required: true
+      schema: { type: string }
+    StepSeq:
+      in: path
+      name: step_seq
+      required: true
+      schema: { type: integer, minimum: 1 }
+
+  responses:
+    Error401:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Error403:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Error404:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Error422:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Error502:
+      description: Upstream/provider error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error: { type: string }
+      required: [error]
+
+    LoginRequest:
+      type: object
+      properties:
+        username: { type: string }
+        password: { type: string }
+      required: [username, password]
+
+    LoginResponse:
+      type: object
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, example: bearer }
+      required: [access_token, token_type]
+
+    BranchItem:
+      type: object
+      properties:
+        name: { type: string }
+        active: { type: boolean }
+      required: [name, active]
+
+    ServerItem:
+      type: object
+      properties:
+        name: { type: string }
+        host: { type: string }
+        max_parallel_jobs: { type: integer }
+        slots_per_branch: { type: integer }
+        last_heartbeat: { type: string, nullable: true }
+        agent_version: { type: string, nullable: true }
+        heartbeat_lag_sec: { type: integer, nullable: true }
+      required: [name, host, max_parallel_jobs, slots_per_branch]
+
+    CreateJobRequest:
+      type: object
+      properties:
+        pr_url: { type: string }
+        requested_server:
+          type: string
+          description: AUTO or build-* server selector.
+          default: AUTO
+      required: [pr_url]
+
+    RetryJobRequest:
+      type: object
+      properties:
+        requested_server:
+          type: string
+          nullable: true
+
+    JobSummary:
+      type: object
+      properties:
+        job_id: { type: string }
+        parent_job_id: { type: string, nullable: true }
+        status: { type: string }
+        target_branch: { type: string }
+        requested_server: { type: string }
+        provider: { type: string }
+        project_path: { type: string }
+        mr_iid: { type: string }
+        assigned_server: { type: string, nullable: true }
+        assigned_slot_id: { type: string, nullable: true }
+        created_at: { type: string }
+      required:
+        - job_id
+        - status
+        - target_branch
+        - requested_server
+        - provider
+        - project_path
+        - mr_iid
+        - created_at
+
+    JobStep:
+      type: object
+      properties:
+        seq: { type: integer }
+        name: { type: string }
+        status: { type: string }
+        started_at: { type: string, nullable: true }
+        finished_at: { type: string, nullable: true }
+        exit_code: { type: integer, nullable: true }
+        duration_ms: { type: integer, nullable: true }
+      required: [seq, name, status]
+
+    JobDetails:
+      allOf:
+        - $ref: "#/components/schemas/JobSummary"
+        - type: object
+          properties:
+            pr_url: { type: string }
+            steps:
+              type: array
+              items:
+                $ref: "#/components/schemas/JobStep"
+          required: [pr_url, steps]
+
+    SlotItem:
+      type: object
+      properties:
+        slot_id: { type: string }
+        server_name: { type: string }
+        branch: { type: string }
+        slot_no: { type: integer }
+        state: { type: string }
+        current_job_id: { type: string, nullable: true }
+        updated_at: { type: string }
+      required: [slot_id, server_name, branch, slot_no, state, updated_at]
+
+    AgentItem:
+      type: object
+      properties:
+        server_name: { type: string }
+        agent_version: { type: string }
+        payload_json: { type: string }
+        last_heartbeat: { type: string }
+        heartbeat_lag_sec: { type: integer, nullable: true }
+        stale: { type: boolean }
+      required: [server_name, agent_version, payload_json, last_heartbeat, stale]
+
+    SchedulerWorkerStatus:
+      type: object
+      properties:
+        running: { type: boolean }
+        ticks: { type: integer }
+        dispatched_total: { type: integer }
+        last_tick_dispatched: { type: integer }
+        recovered_total: { type: integer }
+        last_tick_recovered: { type: integer }
+        last_tick_stale_servers:
+          type: array
+          items: { type: string }
+        last_tick_at: { type: string, nullable: true }
+        last_started_at: { type: string, nullable: true }
+        last_stopped_at: { type: string, nullable: true }
+        last_error: { type: string, nullable: true }
+        poll_interval_sec: { type: number }
+        max_dispatch_per_tick: { type: integer }
+        stale_agent_timeout_sec: { type: integer }
+
+    RetentionSweepResult:
+      type: object
+      properties:
+        log_chunks_deleted: { type: integer }
+        artifacts_deleted: { type: integer }
+        artifact_files_deleted: { type: integer }
+        artifact_files_missing: { type: integer }
+        logs_cutoff: { type: string, nullable: true }
+        artifacts_cutoff: { type: string, nullable: true }
+      required:
+        - log_chunks_deleted
+        - artifacts_deleted
+        - artifact_files_deleted
+        - artifact_files_missing
+
+    RetentionWorkerStatus:
+      type: object
+      properties:
+        running: { type: boolean }
+        ticks: { type: integer }
+        log_chunks_deleted_total: { type: integer }
+        artifacts_deleted_total: { type: integer }
+        artifact_files_deleted_total: { type: integer }
+        artifact_files_missing_total: { type: integer }
+        last_tick: { type: string, nullable: true }
+        last_started_at: { type: string, nullable: true }
+        last_stopped_at: { type: string, nullable: true }
+        last_error: { type: string, nullable: true }
+        last_result:
+          oneOf:
+            - $ref: "#/components/schemas/RetentionSweepResult"
+            - type: "null"
+        poll_interval_sec: { type: number }
+
+    AdminMetricsResponse:
+      type: object
+      properties:
+        jobs_by_status:
+          type: object
+          additionalProperties: { type: integer }
+        jobs_by_branch_status:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: { type: integer }
+        queue_depth_by_branch:
+          type: object
+          additionalProperties: { type: integer }
+        slot_state_counts:
+          type: object
+          additionalProperties: { type: integer }
+        slot_utilization_by_server:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: { type: integer }
+        heartbeat_lag_by_server:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: integer
+              - type: "null"
+        stale_agents:
+          type: array
+          items: { type: string }
+        scheduler_worker:
+          $ref: "#/components/schemas/SchedulerWorkerStatus"
+        retention_worker:
+          $ref: "#/components/schemas/RetentionWorkerStatus"
+      required:
+        - jobs_by_status
+        - jobs_by_branch_status
+        - queue_depth_by_branch
+        - slot_state_counts
+        - slot_utilization_by_server
+        - heartbeat_lag_by_server
+        - stale_agents
+        - scheduler_worker
+        - retention_worker
+
+    LogChunk:
+      type: object
+      properties:
+        chunk_seq: { type: integer }
+        step_seq: { type: integer, nullable: true }
+        stream: { type: string }
+        text: { type: string }
+        created_at: { type: string }
+      required: [chunk_seq, stream, text, created_at]
+
+    JobEvent:
+      type: object
+      properties:
+        id: { type: integer }
+        step_seq: { type: integer, nullable: true }
+        event_type: { type: string }
+        payload_json: { type: string }
+        created_at: { type: string }
+      required: [id, event_type, payload_json, created_at]
+
+    ArtifactMetadata:
+      type: object
+      properties:
+        artifact_id: { type: string }
+        job_id: { type: string, nullable: true }
+        artifact_type: { type: string }
+        file_name: { type: string }
+        content_type: { type: string, nullable: true }
+        size_bytes: { type: integer, nullable: true }
+        sha256: { type: string, nullable: true }
+        exists_flag: { type: boolean }
+        created_at: { type: string }
+      required: [artifact_id, artifact_type, file_name, exists_flag, created_at]
+
+    AgentHeartbeatRequest:
+      type: object
+      properties:
+        server_name: { type: string }
+        agent_version: { type: string }
+        payload:
+          type: object
+          additionalProperties: true
+      required: [server_name, agent_version]
+
+    AgentAssignment:
+      type: object
+      properties:
+        job_id: { type: string }
+        pr_url: { type: string }
+        provider: { type: string }
+        project_path: { type: string }
+        mr_iid: { type: string }
+        target_branch: { type: string }
+        server_name: { type: string }
+        slot_id: { type: string }
+        slot_no: { type: integer }
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              seq: { type: integer }
+              name: { type: string }
+              status: { type: string }
+            required: [seq, name, status]
+      required:
+        - job_id
+        - pr_url
+        - provider
+        - project_path
+        - mr_iid
+        - target_branch
+        - server_name
+        - slot_id
+        - slot_no
+        - steps
+
+    AgentStepStatusRequest:
+      type: object
+      properties:
+        status: { type: string }
+        exit_code: { type: integer, nullable: true }
+        duration_ms: { type: integer, nullable: true, minimum: 0 }
+      required: [status]
+
+    AgentLogChunkRequest:
+      type: object
+      properties:
+        chunk_seq: { type: integer, minimum: 0 }
+        step_seq: { type: integer, nullable: true, minimum: 1 }
+        stream: { type: string, enum: [stdout, stderr] }
+        text: { type: string }
+      required: [chunk_seq, stream, text]
+
+    AgentEventRequest:
+      type: object
+      properties:
+        event_type: { type: string }
+        payload:
+          type: object
+          additionalProperties: true
+        step_seq: { type: integer, nullable: true, minimum: 1 }
+      required: [event_type]
+
+    AgentFinishRequest:
+      type: object
+      properties:
+        final_status: { type: string, enum: [SUCCESS, FAILED, CANCELED] }
+        failure_reason: { type: string, nullable: true }
+      required: [final_status]
+
+    AgentArtifactUploadRequest:
+      type: object
+      properties:
+        artifact_type: { type: string }
+        file_name: { type: string }
+        content_type: { type: string, nullable: true }
+        content_base64: { type: string, nullable: true }
+        exists_flag: { type: boolean, default: true }
+      required: [artifact_type, file_name]

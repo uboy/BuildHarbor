@@ -1,0 +1,54 @@
+workspace:
+  root_template: /data/ci/workspaces/{branch}/slot_{slot_no}
+  repo_workspace_paths:
+    openharmony/arkui_ace_engine: arkui/ace_engine
+
+steps:
+  cleanup_out:
+    kind: command
+    timeout_sec: 300
+    command: rm -rf out
+
+  repo_sync:
+    kind: command
+    timeout_sec: 5400
+    command: repo sync -c -j 8
+
+  repo_lfs_pull:
+    kind: command
+    timeout_sec: 3600
+    command: repo forall -j 8 -c 'git lfs pull'
+
+  prebuilts_download:
+    kind: command
+    timeout_sec: 3600
+    command: build/prebuilts_download.sh
+
+  apply_pr:
+    kind: command
+    timeout_sec: 1200
+    command: >
+      git -C "{project_dir}" fetch https://{pr_host}/{project_path}.git
+      +refs/merge-requests/{mr_iid}/head:pr_{mr_iid} &&
+      git -C "{project_dir}" checkout -B pr_{mr_iid} pr_{mr_iid}
+
+  build_rk3568:
+    kind: command
+    timeout_sec: 10800
+    command: ./build.sh --product-name rk3568 --ccache
+
+  build_ohos_sdk:
+    kind: command
+    timeout_sec: 10800
+    command: ./build.sh --product-name ohos-sdk --ccache --gn-args=sdk_build_arkts=true
+
+  collect_artifacts:
+    kind: artifacts
+    timeout_sec: 300
+    artifacts:
+      - artifact_type: rk3568_build_log
+        path: out/rk3568/build.log
+        content_type: text/plain
+      - artifact_type: sdk_build_log
+        path: out/sdk/build.log
+        content_type: text/plain

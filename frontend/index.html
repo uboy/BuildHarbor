@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BuildHarbor CI</title>
+  <style>
+    :root {
+      --bg: #f4f6f0;
+      --panel: #ffffff;
+      --ink: #102019;
+      --muted: #4f6659;
+      --accent: #1a7f5a;
+      --danger: #9f2a2a;
+      --border: #d5dfd8;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 80% -20%, #d8eee4 0%, transparent 60%),
+        radial-gradient(900px 500px at -20% 0%, #efe6d2 0%, transparent 60%),
+        var(--bg);
+    }
+
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 16px;
+      display: grid;
+      gap: 16px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    h1, h2 {
+      margin: 0 0 12px;
+      letter-spacing: 0.5px;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .row {
+      display: grid;
+      gap: 8px;
+      grid-template-columns: 1fr auto auto auto;
+      align-items: center;
+    }
+
+    label {
+      display: grid;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+
+    input, select, button {
+      font: inherit;
+      font-size: 13px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+    }
+
+    button {
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+      border: 1px solid var(--accent);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+
+    button:hover { filter: brightness(1.05); }
+    button:active { transform: translateY(1px); }
+    button.secondary {
+      background: #fff;
+      color: var(--accent);
+    }
+    button.danger {
+      background: #fff;
+      color: var(--danger);
+      border-color: #d9b5b5;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    th, td {
+      padding: 8px;
+      border-bottom: 1px solid #edf1ee;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th { color: var(--muted); font-weight: 600; }
+    tr:hover { background: #f8fbf9; }
+
+    .grid-2 {
+      display: grid;
+      gap: 16px;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .status {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 8px;
+      border: 1px solid var(--border);
+      font-size: 11px;
+    }
+
+    pre {
+      margin: 0;
+      max-height: 380px;
+      overflow: auto;
+      border-radius: 8px;
+      border: 1px solid #1d2f25;
+      background: #0f1713;
+      color: #cbf8df;
+      padding: 12px;
+      font-size: 12px;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .meta-grid {
+      display: grid;
+      gap: 6px 12px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      font-size: 12px;
+    }
+
+    .meta-key { color: var(--muted); }
+    .meta-value { word-break: break-all; }
+
+    @media (max-width: 920px) {
+      .row { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .meta-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="panel">
+      <h1>BuildHarbor CI</h1>
+      <p class="subtitle">OpenHarmony PR build runner with branch-aware queues and live logs.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Start Job</h2>
+      <div class="row">
+        <label>PR URL
+          <input id="pr-url" placeholder="https://gitcode.com/openharmony/arkui_ace_engine/merge_requests/1234">
+        </label>
+        <label>Server
+          <select id="server">
+            <option value="AUTO">AUTO</option>
+            <option value="build-01">build-01</option>
+            <option value="build-02">build-02</option>
+            <option value="build-03">build-03</option>
+            <option value="build-04">build-04</option>
+            <option value="build-05">build-05</option>
+            <option value="build-06">build-06</option>
+          </select>
+        </label>
+        <button id="start-btn">Start</button>
+        <button id="dispatch-btn" class="secondary">Dispatch Tick</button>
+      </div>
+      <p id="submit-msg" class="subtitle"></p>
+    </section>
+
+    <section class="panel">
+      <h2>Jobs</h2>
+      <div class="row">
+        <label>Branch
+          <input id="filter-branch" placeholder="master">
+        </label>
+        <label>Status
+          <select id="filter-status">
+            <option value="">ANY</option>
+            <option>QUEUED</option>
+            <option>ASSIGNED</option>
+            <option>RUNNING</option>
+            <option>CANCELING</option>
+            <option>SUCCESS</option>
+            <option>FAILED</option>
+            <option>CANCELED</option>
+          </select>
+        </label>
+        <button id="refresh-btn" class="secondary">Refresh</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Job</th>
+            <th>Status</th>
+            <th>Branch</th>
+            <th>Server</th>
+            <th>Project</th>
+            <th>Created</th>
+          </tr>
+        </thead>
+        <tbody id="jobs-body"></tbody>
+      </table>
+    </section>
+
+    <section class="panel grid-2">
+      <div>
+        <h2>Job Details</h2>
+        <div id="job-meta" class="meta-grid"></div>
+        <div class="actions" style="margin-top:10px;">
+          <button id="cancel-btn" class="danger">Cancel</button>
+          <button id="retry-btn" class="secondary">Retry</button>
+        </div>
+        <h2 style="margin-top:14px;">Steps</h2>
+        <table>
+          <thead>
+            <tr><th>#</th><th>Name</th><th>Status</th><th>Duration</th></tr>
+          </thead>
+          <tbody id="steps-body"></tbody>
+        </table>
+      </div>
+
+      <div>
+        <h2>Live Log</h2>
+        <pre id="log-view"></pre>
+      </div>
+    </section>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

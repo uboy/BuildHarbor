@@ -1,0 +1,24 @@
+[Unit]
+Description=BuildHarbor Backend Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=buildharbor
+Group=buildharbor
+WorkingDirectory=/opt/buildharbor
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/buildharbor/backend.env
+ExecStartPre=/bin/bash /opt/buildharbor/deploy/systemd/backend-prestart.sh
+ExecStart=/usr/bin/python3 -m backend.main --host 0.0.0.0 --port 8080 --log-level info
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/buildharbor/data
+
+[Install]
+WantedBy=multi-user.target
